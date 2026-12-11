@@ -20,6 +20,37 @@ button:hover,.file-label:hover{border-color:#77718f}button.primary{background:va
 .filter{font-size:14px;font-weight:700;padding:6px 11px;border-radius:99px;color:var(--muted);background:transparent}.filter.active{background:#292436;color:var(--accent);border-color:#4a4261}
 .search{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:10px 12px;color:var(--text);font:inherit;font-size:27px;font-weight:600;outline:none}.search:focus,input:focus,textarea:focus,select:focus{border-color:#8e80bd}
 .list{display:grid;gap:10px}.song{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:17px 18px}
+  .list-info{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin:0 2px 12px;
+  color:var(--muted);
+  font:14px system-ui;
+  font-weight:600
+}
+.pagination{
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:7px;
+  flex-wrap:wrap;
+  margin:20px 0 8px
+}
+.pagination button{
+  min-width:40px;
+  padding:7px 11px;
+  font:14px system-ui
+}
+.pagination button.active{
+  background:var(--accent);
+  color:#171320;
+  border-color:var(--accent)
+}
+.pagination button:disabled{
+  opacity:.35;
+  cursor:default
+}
 .song-top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}.song h2{font-size:35px;margin:0 0 3px;font-weight:700;letter-spacing:-.02em}
 .artist{color:var(--muted);font-size:25px;font-weight:600}.category{display:inline-block;color:var(--accent);font-size:20px;font-weight:700;border:1px solid #3a3549;border-radius:99px;padding:2px 8px;margin-top:8px}
 .notes{white-space:pre-wrap;color:#d4d5dc;font-size:25px;font-weight:600;margin-top:12px}
@@ -42,8 +73,13 @@ textarea{resize:vertical;min-height:90px}input[type=file]{font-size:14px;padding
 <header><div><div class="eyebrow">PERSONAL MUSIC ARCHIVE</div><h1>IISE · Piano Archive</h1><div class="sub">언젠가 들려줬으면 하는 곡들을 모아두는 곳.</div></div><div class="top-actions"><div id="adminPanel"><span>관리자 모드</span><button id="logoutBtn" class="ghost">로그아웃</button></div><button id="loginBtn" class="ghost">관리자 로그인</button></div></header>
 <div class="toolbar"><input class="search" id="search" placeholder="곡 제목이나 작곡가 검색…" aria-label="곡 검색"><button id="addBtn" class="primary" style="display:none;white-space:nowrap">＋ 곡 추가</button></div>
 <nav class="filters" id="filters"></nav>
+<div class="list-info">
+  <span id="songCount">전체 0곡</span>
+  <span id="pageInfo"></span>
+</div>
 <section class="list" id="list"><div class="empty">목록을 불러오는 중…</div></section>
-<footer>공개 열람 아카이브 · 곡 관리 기능은 관리자 로그인 후 사용할 수 있습니다.<br>Typeface: UhBee 마이센체 · <a style="color:var(--muted)" href="https://uhb.kr/uhbeefont/mysen/" target="_blank" rel="noopener">어비폰트</a></footer>
+<nav class="pagination" id="pagination"></nav>
+<footer>공개 열람 아카이브 · 곡 관리 기능은 관리자 로그인 후 사용할 수 있습니다.<br>Typeface: UhBee 둘둘체 · <a style="color:var(--muted)" href="https://uhb.kr/uhbeefont/mysen/" target="_blank" rel="noopener">어비폰트</a></footer>
 </main>
 <dialog id="editor"><div class="modal-head"><h2 id="modalTitle">곡 추가</h2><button class="ghost" id="closeEditor">✕</button></div>
 <form id="songForm"><div class="form">
@@ -69,58 +105,183 @@ const ADMIN_UID = APP_CONFIG.ADMIN_UID || "";
 const CATEGORIES = ["전체","클래식 피아노","뉴에이지","모던 피아노","영화·게임 OST","재즈 피아노","크로스오버","미니멀리즘","현대음악","애니메이션 OST","기타"];
 const clientReady = SUPABASE_URL.startsWith("https://") && !SUPABASE_ANON_KEY.startsWith("YOUR_");
 const supabaseClient = clientReady && window.supabase ? window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY) : null;
-let session=null, editing=null, existingScore=null, activeCategory="전체", songs=[];
+let session=null, editing=null, existingScore=null, activeCategory="전체", songs=[], currentPage=1;
+const PAGE_SIZE=10;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const validUrl=s=>{try{let u=new URL(s);return ["https:","http:"].includes(u.protocol)?u.href:""}catch{return ""}};
 function toast(s){const t=$("#toast");t.textContent=s;t.style.display="block";setTimeout(()=>t.style.display="none",2600)}
 function setAuthUI(){const isAdmin=!!session&&session.user.id===ADMIN_UID;$("#adminPanel").style.display=isAdmin?"flex":"none";$("#loginBtn").style.display=isAdmin?"none":"inline-block";$("#addBtn").style.display=isAdmin?"inline-block":"none";render()}
-function categoriesUI(){const f=$("#filters");f.innerHTML=CATEGORIES.map(c=>`<button class="filter ${c===activeCategory?'active':''}" data-cat="${esc(c)}">${esc(c)}</button>`).join("");f.querySelectorAll("button").forEach(b=>b.onclick=()=>{activeCategory=b.dataset.cat;categoriesUI();render()});$("#categorySelect").innerHTML=CATEGORIES.filter(c=>c!=="전체").map(c=>`<option>${esc(c)}</option>`).join("")}
-async function loadSongs(){if(!supabase){$("#list").innerHTML='<div class="empty">Supabase 설정이 아직 필요합니다.<br>아래 README의 설정 순서를 따라 연결해 주세요.</div>';return}
+function categoriesUI(){const f=$("#filters");f.innerHTML=CATEGORIES.map(c=>`<button class="filter ${c===activeCategory?'active':''}" data-cat="${esc(c)}">${esc(c)}</button>`).join("");f.querySelectorAll("button").forEach(b=>b.onclick=()=>{
+  activeCategory=b.dataset.cat;
+  currentPage=1;
+  categoriesUI();
+  render();
+});$("#categorySelect").innerHTML=CATEGORIES.filter(c=>c!=="전체").map(c=>`<option>${esc(c)}</option>`).join("")}
+async function loadSongs(){if(!supabaseClient){$("#list").innerHTML='<div class="empty">Supabase 설정이 아직 필요합니다.<br>아래 README의 설정 순서를 따라 연결해 주세요.</div>';return}
 const {data,error}=await supabaseClient.from("songs").select("*").order("created_at",{ascending:false});if(error){toast("목록을 불러오지 못했어요.");console.error(error);return}songs=data||[];render()}
-function render(){if(!supabase)return;const q=$("#search").value.trim().toLowerCase();const filtered=songs.filter(s=>(activeCategory==="전체"||s.category===activeCategory)&&`${s.title} ${s.artist||""} ${s.notes||""}`.toLowerCase().includes(q)).sort((a,b)=>{if(!!a.is_pinned!==!!b.is_pinned)return a.is_pinned?-1:1;if(a.is_pinned&&b.is_pinned)return new Date(b.created_at)-new Date(a.created_at);return a.title.localeCompare(b.title,"ko",{sensitivity:"base"});});const isAdmin=!!session&&session.user.id===ADMIN_UID;const list=$("#list");
-if(!filtered.length){list.innerHTML='<div class="empty">조건에 맞는 곡이 없어요.</div>';return}
-list.innerHTML=filtered.map(s=>`<article class="song"><div class="song-top"><div><h2>${esc(s.title)}</h2><div class="artist">${esc(s.artist||"작곡가 미상")}</div><span class="category">${esc(s.category||"기타")}</span></div>${isAdmin?`<div style="display:flex;gap:5px"><button class="ghost" data-pin="${s.id}">${s.is_pinned?"📌 해제":"📌 고정"}</button><button class="ghost" data-edit="${s.id}">편집</button><button class="ghost danger" data-delete="${s.id}">삭제</button></div>`:""}</div>${s.notes?`<div class="notes">${esc(s.notes)}</div>`:""}<div class="meta">${isAdmin&&s.score_path?`<a href="#" data-score="${s.id}">↳ 악보 다운로드 · ${esc(s.score_name||"첨부파일")}</a>`:""}${validUrl(s.youtube_url)?`<a href="${esc(validUrl(s.youtube_url))}" target="_blank" rel="noopener">[참고 영상 ↗]</a>`:""}</div></article>`).join("");
-list.querySelectorAll("[data-score]").forEach(b=>b.onclick=async e=>{
-  e.preventDefault();
-  if(!session||session.user.id!==ADMIN_UID){
-    toast("관리자 로그인 후 이용해 주세요.");
+function render(){
+  if(!supabaseClient)return;
+
+  const q=$("#search").value.trim().toLowerCase();
+
+  const filtered=songs.filter(s=>
+    (activeCategory==="전체"||s.category===activeCategory)&&
+    `${s.title} ${s.artist||""} ${s.notes||""}`.toLowerCase().includes(q)
+  ).sort((a,b)=>{
+    if(!!a.is_pinned!==!!b.is_pinned)return a.is_pinned?-1:1;
+    if(a.is_pinned&&b.is_pinned)return new Date(b.created_at)-new Date(a.created_at);
+    return a.title.localeCompare(b.title,"ko",{sensitivity:"base"});
+  });
+
+  const total=filtered.length;
+  const totalPages=Math.max(1,Math.ceil(total/PAGE_SIZE));
+
+  if(currentPage>totalPages)currentPage=totalPages;
+
+  const start=(currentPage-1)*PAGE_SIZE;
+  const pageSongs=filtered.slice(start,start+PAGE_SIZE);
+
+  const isAdmin=!!session&&session.user.id===ADMIN_UID;
+  const list=$("#list");
+
+  $("#songCount").textContent=
+    q||activeCategory!=="전체"
+    ? `검색 결과 ${total}곡 · 전체 ${songs.length}곡`
+    : `전체 ${songs.length}곡`;
+
+  $("#pageInfo").textContent=
+    total?`${currentPage} / ${totalPages}페이지`:"";
+
+  if(!total){
+    list.innerHTML='<div class="empty">조건에 맞는 곡이 없어요.</div>';
+    $("#pagination").innerHTML="";
     return;
   }
-  const song=songs.find(s=>s.id===b.dataset.score);
-  if(!song?.score_path)return;
-  const {data,error}=await supabaseClient.storage.from("scores").createSignedUrl(song.score_path,60);
-  if(error||!data?.signedUrl){
-    toast("악보를 불러오지 못했어요.");
+
+  list.innerHTML=pageSongs.map(s=>`
+    <article class="song">
+      <div class="song-top">
+        <div>
+          <h2>${esc(s.title)}</h2>
+          <div class="artist">${esc(s.artist||"작곡가 미상")}</div>
+          <span class="category">${esc(s.category||"기타")}</span>
+        </div>
+        ${isAdmin?`
+          <div style="display:flex;gap:5px">
+            <button class="ghost" data-pin="${s.id}">${s.is_pinned?"📌 해제":"📌 고정"}</button>
+            <button class="ghost" data-edit="${s.id}">편집</button>
+            <button class="ghost danger" data-delete="${s.id}">삭제</button>
+          </div>
+        `:""}
+      </div>
+      ${s.notes?`<div class="notes">${esc(s.notes)}</div>`:""}
+      <div class="meta">
+        ${isAdmin&&s.score_path?`
+          <a href="#" data-score="${s.id}">↳ 악보 다운로드 · ${esc(s.score_name||"첨부파일")}</a>
+        `:""}
+        ${validUrl(s.youtube_url)?`
+          <a href="${esc(validUrl(s.youtube_url))}" target="_blank" rel="noopener">[참고 영상 ↗]</a>
+        `:""}
+      </div>
+    </article>
+  `).join("");
+
+  renderPagination(totalPages);
+
+  list.querySelectorAll("[data-score]").forEach(b=>b.onclick=async e=>{
+    e.preventDefault();
+
+    if(!session||session.user.id!==ADMIN_UID){
+      toast("관리자 로그인 후 이용해 주세요.");
+      return;
+    }
+
+    const song=songs.find(s=>s.id===b.dataset.score);
+    if(!song?.score_path)return;
+
+    const {data,error}=await supabaseClient.storage.from("scores").createSignedUrl(song.score_path,60);
+
+    if(error||!data?.signedUrl){
+      toast("악보를 불러오지 못했어요.");
+      return;
+    }
+
+    window.open(data.signedUrl,"_blank","noopener");
+  });
+
+  list.querySelectorAll("[data-pin]").forEach(b=>b.onclick=async()=>{
+    if(!session||session.user.id!==ADMIN_UID){
+      toast("관리자 로그인이 필요해요.");
+      return;
+    }
+
+    const song=songs.find(s=>s.id===b.dataset.pin);
+    if(!song)return;
+
+    const {error}=await supabaseClient.from("songs").update({is_pinned:!song.is_pinned}).eq("id",song.id);
+
+    if(error){
+      toast("고정 상태를 변경하지 못했어요.");
+      console.error(error);
+      return;
+    }
+
+    toast(song.is_pinned?"고정을 해제했어요.":"곡을 상단에 고정했어요.");
+    await loadSongs();
+  });
+
+  list.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>openEdit(b.dataset.edit));
+  list.querySelectorAll("[data-delete]").forEach(b=>b.onclick=()=>removeSong(b.dataset.delete));
+}
+  function renderPagination(totalPages){
+  const nav=$("#pagination");
+
+  if(totalPages<=1){
+    nav.innerHTML="";
     return;
   }
-  window.open(data.signedUrl,"_blank","noopener");
-});
-list.querySelectorAll("[data-pin]").forEach(b=>b.onclick=async()=>{
-  if(!session||session.user.id!==ADMIN_UID){
-    toast("관리자 로그인이 필요해요.");
-    return;
+
+  const first=Math.max(1,Math.min(currentPage-2,totalPages-4));
+  const last=Math.min(totalPages,first+4);
+
+  let html=`
+    <button data-page="${currentPage-1}" ${currentPage===1?"disabled":""}>이전</button>
+  `;
+
+  for(let i=first;i<=last;i++){
+    html+=`
+      <button data-page="${i}" class="${i===currentPage?"active":""}">${i}</button>
+    `;
   }
-  const song=songs.find(s=>s.id===b.dataset.pin);
-  if(!song)return;
-  const {error}=await supabaseClient.from("songs").update({is_pinned:!song.is_pinned}).eq("id",song.id);
-  if(error){
-    toast("고정 상태를 변경하지 못했어요.");
-    console.error(error);
-    return;
-  }
-  toast(song.is_pinned?"고정을 해제했어요.":"곡을 상단에 고정했어요.");
-  await loadSongs();
-});
-list.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>openEdit(b.dataset.edit));
-list.querySelectorAll("[data-delete]").forEach(b=>b.onclick=()=>removeSong(b.dataset.delete))}                  
+
+  html+=`
+    <button data-page="${currentPage+1}" ${currentPage===totalPages?"disabled":""}>다음</button>
+  `;
+
+  nav.innerHTML=html;
+
+  nav.querySelectorAll("[data-page]").forEach(b=>{
+    b.onclick=()=>{
+      const nextPage=Number(b.dataset.page);
+
+      if(nextPage<1||nextPage>totalPages)return;
+
+      currentPage=nextPage;
+      render();
+    };
+  });
+}
 async function openEdit(id){const s=songs.find(x=>x.id===id);if(!s)return;editing=id;existingScore={path:s.score_path,name:s.score_name};const f=$("#songForm");f.title.value=s.title;f.artist.value=s.artist||"";f.category.value=s.category||"기타";f.youtube_url.value=s.youtube_url||"";f.notes.value=s.notes||"";f.score.value="";$("#fileHint").textContent=s.score_name?`현재 악보: ${s.score_name} · 새 파일 선택 시 교체됩니다.`:"첨부된 악보 없음";$("#modalTitle").textContent="곡 편집";$("#editor").showModal()}
 function resetEditor(){editing=null;existingScore=null;$("#songForm").reset();$("#modalTitle").textContent="곡 추가";$("#fileHint").textContent="PDF 또는 이미지 악보 권장. 파일은 안전한 파일 저장소에 보관됩니다."}
 async function removeSong(id){if(!confirm("이 곡을 삭제할까요?"))return;const s=songs.find(x=>x.id===id);if(s?.score_path)await supabaseClient.storage.from("scores").remove([s.score_path]);const {error}=await supabaseClient.from("songs").delete().eq("id",id);if(error){toast("삭제하지 못했어요.");return}toast("곡을 삭제했어요.");await loadSongs()}
 $("#addBtn").onclick=()=>{resetEditor();$("#editor").showModal()};$("#closeEditor").onclick=$("#cancelEditor").onclick=()=>$("#editor").close();
-$("#loginBtn").onclick=()=>{const status=$("#loginStatus");const submit=$("#loginForm").querySelector('button[type="submit"]');if(!window.supabase){status.textContent="로그인 라이브러리를 불러오지 못했어요. 인터넷 연결을 확인한 뒤 새로고침해 주세요.";submit.disabled=true}else if(!supabase){status.textContent="Supabase 연결 설정이 없거나 올바르지 않아요. config.js의 프로젝트 URL과 Publishable key를 확인해 주세요.";submit.disabled=true}else{status.textContent="관리자 이메일과 비밀번호를 입력해 주세요.";submit.disabled=false}$("#login").showModal()};
-$("#closeLogin").onclick=$("#cancelLogin").onclick=()=>$("#login").close();$("#search").oninput=render;
-$("#loginForm").onsubmit=async e=>{e.preventDefault();if(!supabase){toast("먼저 Supabase 연결 설정을 확인해 주세요.");return}const f=e.currentTarget;const {data,error}=await supabaseClient.auth.signInWithPassword({email:f.email.value,password:f.password.value});if(error){$("#loginStatus").textContent="로그인에 실패했어요. 이메일·비밀번호와 이메일 인증 상태를 확인해 주세요.";toast("로그인 정보를 확인해 주세요.");return}if(data.user.id!==ADMIN_UID){await supabaseClient.auth.signOut();$("#loginStatus").textContent="이 계정은 이 아카이브의 관리자 계정으로 등록되어 있지 않아요.";toast("관리자 계정이 아닙니다.");return}session=data.session;$("#login").close();f.reset();setAuthUI();toast("관리자 로그인 완료")};
+$("#loginBtn").onclick=()=>{const status=$("#loginStatus");const submit=$("#loginForm").querySelector('button[type="submit"]');if(!window.supabase){status.textContent="로그인 라이브러리를 불러오지 못했어요. 인터넷 연결을 확인한 뒤 새로고침해 주세요.";submit.disabled=true}else if(!supabaseClient){status.textContent="Supabase 연결 설정이 없거나 올바르지 않아요. config.js의 프로젝트 URL과 Publishable key를 확인해 주세요.";submit.disabled=true}else{status.textContent="관리자 이메일과 비밀번호를 입력해 주세요.";submit.disabled=false}$("#login").showModal()};
+$("#closeLogin").onclick=$("#cancelLogin").onclick=()=>$("#login").close();$("#search").oninput=()=>{
+  currentPage=1;
+  render();
+};
+$("#loginForm").onsubmit=async e=>{e.preventDefault();if(!supabaseClient){toast("먼저 Supabase 연결 설정을 확인해 주세요.");return}const f=e.currentTarget;const {data,error}=await supabaseClient.auth.signInWithPassword({email:f.email.value,password:f.password.value});if(error){$("#loginStatus").textContent="로그인에 실패했어요. 이메일·비밀번호와 이메일 인증 상태를 확인해 주세요.";toast("로그인 정보를 확인해 주세요.");return}if(data.user.id!==ADMIN_UID){await supabaseClient.auth.signOut();$("#loginStatus").textContent="이 계정은 이 아카이브의 관리자 계정으로 등록되어 있지 않아요.";toast("관리자 계정이 아닙니다.");return}session=data.session;$("#login").close();f.reset();setAuthUI();toast("관리자 로그인 완료")};
 $("#logoutBtn").onclick=async()=>{await supabaseClient.auth.signOut();session=null;setAuthUI();toast("로그아웃했어요.")};
 $("#songForm").onsubmit=async e=>{e.preventDefault();if(!session||session.user.id!==ADMIN_UID){toast("관리자 권한이 필요해요.");return}const f=e.currentTarget;const old=editing?songs.find(s=>s.id===editing):null;let score_path=old?.score_path||null,score_name=old?.score_name||null;const file=f.score.files[0];
 if(file){if(file.size>25*1024*1024){toast("악보 파일은 25MB 이하로 올려 주세요.");return}const ext=(file.name.split(".").pop()||"file").toLowerCase();const path=`${crypto.randomUUID()}.${ext}`;const {error:upErr}=await supabaseClient.storage.from("scores").upload(path,file,{upsert:false});if(upErr){toast("악보 업로드에 실패했어요.");console.error(upErr);return}if(score_path)await supabaseClient.storage.from("scores").remove([score_path]);score_path=path;score_name=file.name}
@@ -128,6 +289,6 @@ const score_url=null;
 const payload={title:f.title.value.trim(),artist:f.artist.value.trim()||null,category:f.category.value,youtube_url:validUrl(f.youtube_url.value.trim())||null,notes:f.notes.value.trim()||null,score_path,score_name,score_url};
 const result=editing?await supabaseClient.from("songs").update(payload).eq("id",editing):await supabaseClient.from("songs").insert(payload);
 if(result.error){toast("저장하지 못했어요.");console.error(result.error);return}$("#editor").close();resetEditor();toast("저장했어요.");await loadSongs()};
-(async()=>{categoriesUI();if(!supabase){loadSongs();return}const {data}=await supabaseClient.auth.getSession();session=data.session;supabaseClient.auth.onAuthStateChange((_event,s)=>{session=s;setAuthUI()});setAuthUI();await loadSongs()})();
+(async()=>{categoriesUI();if(!supabaseClient){loadSongs();return}const {data}=await supabaseClient.auth.getSession();session=data.session;supabaseClient.auth.onAuthStateChange((_event,s)=>{session=s;setAuthUI()});setAuthUI();await loadSongs()})();
 </script>
 </body></html>
