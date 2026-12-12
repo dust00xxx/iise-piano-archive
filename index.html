@@ -101,7 +101,7 @@ const APP_CONFIG = window.IISE_CONFIG || {};
 const SUPABASE_URL = APP_CONFIG.SUPABASE_URL || "";
 const SUPABASE_ANON_KEY = APP_CONFIG.SUPABASE_ANON_KEY || "";
 const ADMIN_UID = APP_CONFIG.ADMIN_UID || "";
-const CATEGORIES = ["전체","클래식","모던 피아노","OST"];
+const CATEGORIES = ["전체","클래식","모던 피아노","OST","POP"];
 
 function normalizeCategory(category){
   const map = {
@@ -118,7 +118,8 @@ function normalizeCategory(category){
 
     "OST": "OST",
     "영화·게임 OST": "OST",
-    "애니메이션 OST": "OST"
+    "애니메이션 OST": "OST",
+    "POP": "POP"
   };
 
   const value = String(category || "").trim();
