@@ -284,7 +284,11 @@ function render(){
       if(nextPage<1||nextPage>totalPages)return;
 
       currentPage=nextPage;
-      render();
+render();
+window.scrollTo({
+  top: 0,
+  behavior: "smooth"
+});
     };
   });
 }
