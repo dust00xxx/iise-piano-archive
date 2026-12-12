@@ -105,19 +105,25 @@ const CATEGORIES = ["전체","클래식","모던 피아노","OST"];
 
 function normalizeCategory(category){
   const map = {
+    "클래식": "클래식",
     "클래식 피아노": "클래식",
+
     "뉴에이지": "모던 피아노",
     "모던 피아노": "모던 피아노",
     "재즈 피아노": "모던 피아노",
     "크로스오버": "모던 피아노",
     "미니멀리즘": "모던 피아노",
     "현대음악": "모던 피아노",
+    "기타": "모던 피아노",
+
+    "OST": "OST",
     "영화·게임 OST": "OST",
-    "애니메이션 OST": "OST",
-    "기타": "모던 피아노"
+    "애니메이션 OST": "OST"
   };
 
-  return map[category] || "모던 피아노";
+  const value = String(category || "").trim();
+
+  return map[value] || value || "모던 피아노";
 }
 const clientReady = SUPABASE_URL.startsWith("https://") && !SUPABASE_ANON_KEY.startsWith("YOUR_");
 const supabaseClient = clientReady && window.supabase ? window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY) : null;
