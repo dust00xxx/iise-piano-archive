@@ -101,7 +101,24 @@ const APP_CONFIG = window.IISE_CONFIG || {};
 const SUPABASE_URL = APP_CONFIG.SUPABASE_URL || "";
 const SUPABASE_ANON_KEY = APP_CONFIG.SUPABASE_ANON_KEY || "";
 const ADMIN_UID = APP_CONFIG.ADMIN_UID || "";
-const CATEGORIES = ["전체","클래식 피아노","뉴에이지","모던 피아노","영화·게임 OST","재즈 피아노","크로스오버","미니멀리즘","현대음악","애니메이션 OST","기타"];
+const CATEGORIES = ["전체","클래식","모던 피아노","OST"];
+
+function normalizeCategory(category){
+  const map = {
+    "클래식 피아노": "클래식",
+    "뉴에이지": "모던 피아노",
+    "모던 피아노": "모던 피아노",
+    "재즈 피아노": "모던 피아노",
+    "크로스오버": "모던 피아노",
+    "미니멀리즘": "모던 피아노",
+    "현대음악": "모던 피아노",
+    "영화·게임 OST": "OST",
+    "애니메이션 OST": "OST",
+    "기타": "모던 피아노"
+  };
+
+  return map[category] || "모던 피아노";
+}
 const clientReady = SUPABASE_URL.startsWith("https://") && !SUPABASE_ANON_KEY.startsWith("YOUR_");
 const supabaseClient = clientReady && window.supabase ? window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY) : null;
 let session=null, editing=null, existingScore=null, activeCategory="전체", songs=[], currentPage=1;
@@ -125,7 +142,7 @@ function render(){
   const q=$("#search").value.trim().toLowerCase();
 
   const filtered=songs.filter(s=>
-    (activeCategory==="전체"||s.category===activeCategory)&&
+    (activeCategory==="전체"||normalizeCategory(s.category)===activeCategory)&&
     `${s.title} ${s.artist||""} ${s.notes||""}`.toLowerCase().includes(q)
   ).sort((a,b)=>{
     if(!!a.is_pinned!==!!b.is_pinned)return a.is_pinned?-1:1;
@@ -164,7 +181,7 @@ function render(){
         <div>
           <h2>${esc(s.title)}</h2>
           <div class="artist">${esc(s.artist||"작곡가 미상")}</div>
-          <span class="category">${esc(s.category||"기타")}</span>
+          <span class="category">${esc(normalizeCategory(s.category))}</span>
         </div>
         ${isAdmin?`
           <div style="display:flex;gap:5px">
@@ -271,7 +288,7 @@ function render(){
     };
   });
 }
-async function openEdit(id){const s=songs.find(x=>x.id===id);if(!s)return;editing=id;existingScore={path:s.score_path,name:s.score_name};const f=$("#songForm");f.title.value=s.title;f.artist.value=s.artist||"";f.category.value=s.category||"기타";f.youtube_url.value=s.youtube_url||"";f.notes.value=s.notes||"";f.score.value="";$("#fileHint").textContent=s.score_name?`현재 악보: ${s.score_name} · 새 파일 선택 시 교체됩니다.`:"첨부된 악보 없음";$("#modalTitle").textContent="곡 편집";$("#editor").showModal()}
+async function openEdit(id){const s=songs.find(x=>x.id===id);if(!s)return;editing=id;existingScore={path:s.score_path,name:s.score_name};const f=$("#songForm");f.title.value=s.title;f.artist.value=s.artist||"";f.category.value=normalizeCategory(s.category);f.youtube_url.value=s.youtube_url||"";f.notes.value=s.notes||"";f.score.value="";$("#fileHint").textContent=s.score_name?`현재 악보: ${s.score_name} · 새 파일 선택 시 교체됩니다.`:"첨부된 악보 없음";$("#modalTitle").textContent="곡 편집";$("#editor").showModal()}
 function resetEditor(){editing=null;existingScore=null;$("#songForm").reset();$("#modalTitle").textContent="곡 추가";$("#fileHint").textContent="PDF 또는 이미지 악보 권장. 파일은 안전한 파일 저장소에 보관됩니다."}
 async function removeSong(id){if(!confirm("이 곡을 삭제할까요?"))return;const s=songs.find(x=>x.id===id);if(s?.score_path)await supabaseClient.storage.from("scores").remove([s.score_path]);const {error}=await supabaseClient.from("songs").delete().eq("id",id);if(error){toast("삭제하지 못했어요.");return}toast("곡을 삭제했어요.");await loadSongs()}
 $("#addBtn").onclick=()=>{resetEditor();$("#editor").showModal()};$("#closeEditor").onclick=$("#cancelEditor").onclick=()=>$("#editor").close();
